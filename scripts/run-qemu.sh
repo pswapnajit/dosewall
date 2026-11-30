@@ -32,6 +32,9 @@ QPID="$(cat output/qemu.pid)"
 IP=""
 for _ in $(seq 1 60); do
   IP="$(mkqnximage --getip 2>/dev/null | tail -1 || true)"
+  # fallback: newest DHCP lease from the bridge's dnsmasq
+  [[ "$IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    IP="$(awk '{print $1, $3}' /var/lib/misc/dnsmasq*.leases 2>/dev/null | sort -rn | head -1 | awk '{print $2}')"
   [[ "$IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && curl -s -m 2 -o /dev/null "http://$IP:8080/" && break
   sleep 2
 done
