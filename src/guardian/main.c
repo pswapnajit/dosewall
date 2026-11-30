@@ -1,0 +1,239 @@
+/*
+ * guardian - Dosewall's independent supervisor (QNX OS 8.0).
+ *
+ * A separate process, so a fault in the controller or the AI can't take it
+ * down (microkernel isolation: separate address spaces, no shared locks).
+ * It runs at the highest priority in the system and has three jobs:
+ *
+ *  1. WATCHDOG. The control thread sends a heartbeat pulse every period.
+ *     The guardian checks every 2 ms (its own timer pulse). If heartbeats
+ *     stop for DW_HB_TIMEOUT_TICKS periods:
+ *       - controller process gone  -> respawn it (posix_spawn); dosing
+ *         resumes from the state kept in shared memory. We measure the gap.
+ *       - controller alive but silent (starved) -> drop the motor-enable
+ *         interlock and latch FAILSAFE. Safe, but therapy stops.
+ *
+ *  2. SCHEDULING SUPERVISOR. The AI never chooses its own scheduling. The
+ *     guardian imposes it from outside with SchedSet():
+ *       - "sporadic": SCHED_SPORADIC, priority 45 for at most 3 ms in every
+ *         10 ms, then priority 5. QNX OS 8.0 has no adaptive partitioning;
+ *         a sporadic server is the 8.0-native way to cap a high-priority
+ *         thread, and it needs no cooperation from the AI.
+ *       - "fifo": plain SCHED_FIFO 45, no budget (the naive configuration).
+ *
+ *  3. CPU ACCOUNTING. It reads the AI and control threads' CPU-time clocks
+ *     (ClockId(pid, tid) + ClockTime) to show the budget being enforced.
+ *
+ * Its channel is created with _NTO_CHF_FIXED_PRIORITY so that receiving a
+ * pulse never changes the guardian's own priority.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include <errno.h>
+#include <pthread.h>
+#include <sched.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/neutrino.h>
+#include <sys/siginfo.h>
+
+#include "dosewall.h"
+
+extern char **environ;
+
+static struct dw_shm *S;
+static const char *ctl_path = "/system/bin/dosewalld";
+static int64_t check_ns = 2000000;          /* 2 ms */
+
+struct cpu_meter { uint32_t pid, tid; clockid_t clk; uint64_t last_ns; int64_t last_wall; };
+
+static float cpu_pct(struct cpu_meter *m, uint32_t pid, uint32_t tid)
+{
+    if (!pid || !tid) return 0;
+    if (m->pid != pid || m->tid != tid) {
+        m->pid = pid; m->tid = tid;
+        m->clk = ClockId((pid_t)pid, (int)tid);
+        m->last_ns = 0; m->last_wall = 0;
+        if (m->clk == -1) { m->pid = 0; return 0; }
+    }
+    uint64_t t = 0;
+    if (ClockTime(m->clk, NULL, &t) == -1) { m->pid = 0; return 0; }
+    int64_t w = dw_now_ns();
+    float pct = 0;
+    if (m->last_wall && w > m->last_wall)
+        pct = (float)(100.0 * (double)(t - m->last_ns) / (double)(w - m->last_wall));
+    m->last_ns = t; m->last_wall = w;
+    return pct;
+}
+
+static int apply_ai_policy(uint32_t pid, uint32_t tid, int policy)
+{
+    struct sched_param p;
+    memset(&p, 0, sizeof p);
+    p.sched_priority = DW_PRIO_AI_HIGH;
+    int pol = SCHED_FIFO;
+    if (policy == DW_AI_SPORADIC) {
+        pol = SCHED_SPORADIC;
+        p.sched_ss_low_priority = DW_PRIO_AI_LOW;
+        p.sched_ss_max_repl = 8;
+        p.sched_ss_repl_period.tv_sec = 0;
+        p.sched_ss_repl_period.tv_nsec = DW_AI_PERIOD_US * 1000L;
+        p.sched_ss_init_budget.tv_sec = 0;
+        p.sched_ss_init_budget.tv_nsec = DW_AI_BUDGET_US * 1000L;
+    }
+    if (SchedSet((pid_t)pid, (int)tid, pol, &p) == -1) return -1;
+    return 0;
+}
+
+static pid_t spawn_controller(void)
+{
+    char *argv[] = { (char *)ctl_path, NULL };
+    pid_t pid;
+    int rc = posix_spawn(&pid, ctl_path, NULL, NULL, argv, environ);
+    if (rc != 0) {
+        dw_event(S, "guardian", "spawn %s failed: %s", ctl_path, strerror(rc));
+        return -1;
+    }
+    return pid;
+}
+
+static int alive(uint32_t pid) { return pid && (kill((pid_t)pid, 0) == 0 || errno != ESRCH); }
+
+int main(int argc, char **argv)
+{
+    int opt;
+    while ((opt = getopt(argc, argv, "c:")) != -1) {
+        if (opt == 'c') ctl_path = optarg;
+        else { fprintf(stderr, "usage: %s [-c /path/to/dosewalld]\n", argv[0]); return 2; }
+    }
+    signal(SIGCHLD, SIG_IGN);             /* children are reaped automatically */
+
+    struct sched_param sp = { .sched_priority = DW_PRIO_GUARDIAN };
+    if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) != 0)
+        fprintf(stderr, "guardian: cannot raise priority\n");
+
+    S = dw_shm_open(1);
+    if (!S) { perror("shm"); return 1; }
+
+    /* Not _NTO_CHF_PRIVATE: other processes must be able to connect. */
+    int chid = ChannelCreate(_NTO_CHF_FIXED_PRIORITY);
+    int self = ConnectAttach(0, 0, chid, _NTO_SIDE_CHANNEL, 0);
+    if (chid < 0 || self < 0) { perror("channel"); return 1; }
+    /* Others reach us by pid + chid published in shared memory (name_attach()
+     * would be the usual discovery route, but it can't make a fixed-priority
+     * channel). */
+    S->guard.chid = (uint32_t)chid;
+    S->guard.pid = (uint32_t)getpid();
+    S->guard.motor_inhibit = 0;
+
+    struct sigevent ev;
+    SIGEV_PULSE_INIT(&ev, self, DW_PRIO_GUARDIAN, DW_PULSE_CHECK, 0);
+    timer_t tm;
+    timer_create(CLOCK_MONOTONIC, &ev, &tm);
+    struct itimerspec its = { { 0, (long)check_ns }, { 0, (long)check_ns } };
+    timer_settime(tm, 0, &its, NULL);
+
+    dw_event(S, "guardian", "up: pid %d prio %d, watchdog %d ms, AI budget %d/%d us",
+             getpid(), DW_PRIO_GUARDIAN, DW_HB_TIMEOUT_TICKS * DW_PERIOD_US / 1000,
+             DW_AI_BUDGET_US, DW_AI_PERIOD_US);
+
+    int64_t last_hb = dw_now_ns();
+    int64_t gap_start = 0;            /* last heartbeat of a controller that died */
+    uint32_t gen_before = S->ctl.generation;
+    int64_t spawned_at = 0;
+    uint32_t seen_reset = S->cmd.reset_gen;
+    uint32_t ai_pid = 0, ai_tid = 0; int ai_policy = -1;
+    struct cpu_meter m_ai = {0}, m_ctl = {0};
+    unsigned checks = 0;
+
+    if (!alive(S->ctl.pid)) {
+        spawn_controller();
+        spawned_at = dw_now_ns();
+    }
+
+    for (;;) {
+        struct _pulse p;
+        if (MsgReceivePulse(chid, &p, sizeof p, NULL) == -1) continue;
+        int64_t now = dw_now_ns();
+
+        if (p.code == DW_PULSE_HEARTBEAT) {
+            S->guard.heartbeats++;
+            last_hb = now;
+            continue;
+        }
+        if (p.code != DW_PULSE_CHECK) continue;
+        checks++;
+
+        /* Operator reset releases the interlock. */
+        if (S->cmd.reset_gen != seen_reset) {
+            seen_reset = S->cmd.reset_gen;
+            if (S->guard.motor_inhibit)
+                dw_event(S, "guardian", "interlock released by operator reset");
+            S->guard.motor_inhibit = 0;
+        }
+
+        /* Failover bookkeeping: a new controller generation has ticked. */
+        if (gap_start && S->ctl.generation != gen_before && S->ctl.first_tick_ns) {
+            S->guard.last_failover_us = (S->ctl.first_tick_ns - gap_start) / 1000;
+            dw_event(S, "guardian", "controller gen %u ticking again: control gap %.1f ms",
+                     S->ctl.generation, S->guard.last_failover_us / 1000.0);
+            gap_start = 0;
+            gen_before = S->ctl.generation;
+        }
+
+        int64_t silent = now - last_hb;
+        int64_t timeout = (int64_t)DW_HB_TIMEOUT_TICKS * S->ctl.period_us * 1000;
+        if (silent > timeout && now - spawned_at > 200000000LL) {
+            if (!alive(S->ctl.pid)) {
+                gap_start = last_hb;
+                gen_before = S->ctl.generation;
+                S->guard.restarts++;
+                dw_event(S, "guardian", "controller pid %u is GONE (%.1f ms silent): respawning",
+                         S->ctl.pid, silent / 1e6);
+                spawn_controller();
+                spawned_at = now;
+                last_hb = now;
+            } else if (!S->guard.motor_inhibit && S->ctl.state == DW_INFUSING) {
+                S->guard.motor_inhibit = 1;
+                S->guard.inhibit_ns = now;
+                S->guard.starvations++;
+                dw_event(S, "guardian", "controller STARVED (%.1f ms without heartbeat): motor interlock OFF",
+                         silent / 1e6);
+            }
+        }
+
+        /* Every 250 ms: impose the AI's scheduling and do CPU accounting. */
+        if (checks % 125 == 0) {
+            uint32_t pid = S->ai.pid, tid = S->ai.tid;
+            int want = S->cmd.ai_policy;
+            if (pid && alive(pid) && (pid != ai_pid || tid != ai_tid || want != ai_policy)) {
+                if (apply_ai_policy(pid, tid, want) == 0) {
+                    dw_event(S, "guardian", "AI pid %u tid %u -> %s", pid, tid,
+                             want == DW_AI_SPORADIC ? "SCHED_SPORADIC 45/5, 3 ms per 10 ms" :
+                                                      "SCHED_FIFO 45, no budget");
+                    ai_pid = pid; ai_tid = tid; ai_policy = want;
+                } else {
+                    dw_event(S, "guardian", "SchedSet on AI failed: %s", strerror(errno));
+                    ai_policy = want;     /* don't spam */
+                    ai_pid = pid; ai_tid = tid;
+                }
+            }
+            if (pid && alive(pid)) {
+                struct sched_param q;
+                int pol = SchedGet((pid_t)pid, (int)tid, &q);
+                if (pol != -1) {
+                    S->guard.ai_policy_applied = pol;
+                    S->guard.ai_prio_now = q.sched_curpriority;
+                }
+            }
+            S->guard.ai_cpu_pct = cpu_pct(&m_ai, pid, tid);
+            S->guard.ctl_cpu_pct = cpu_pct(&m_ctl, S->ctl.pid, S->ctl.tid);
+        }
+    }
+}

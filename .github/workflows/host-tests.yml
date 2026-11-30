@@ -1,0 +1,12 @@
+# Host-side checks that need no QNX licence: unit tests (parser, plant model,
+# C-vs-NumPy model parity, copilot, seqlock) and the detector benchmark.
+# The QNX build itself needs SDP 8.0 - see README "Build for QNX 8.0".
+name: host-tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+      - run: make build/host/eval_detector && build/host/eval_detector 10 1

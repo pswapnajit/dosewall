@@ -1,0 +1,3 @@
+# Dosewall helpers for interactive shells on the target
+alias dw='cat /dev/dosewall'
+dwc() { echo "$*" > /dev/dosewall; }

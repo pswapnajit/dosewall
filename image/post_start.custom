@@ -1,0 +1,8 @@
+# Dosewall: appended by mkqnximage to post_startup.sh on the target.
+# The guardian starts first; it spawns the controller (dosewalld) and keeps
+# it alive. The copilot (AI) and dashboard are ordinary, untrusted clients.
+echo "Starting Dosewall..."
+/system/bin/guardian -c /system/bin/dosewalld &
+sleep 1
+/system/bin/copilotd &
+/system/bin/dashd 8080 &

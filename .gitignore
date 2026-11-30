@@ -1,0 +1,7 @@
+build/
+docs/codelab/code/loop
+docs/codelab/code/hog
+docs/codelab/code/budget
+*.o
+*.csv
+.DS_Store
