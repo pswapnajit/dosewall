@@ -38,19 +38,21 @@ if [[ ! -x "$QSC_CLT" ]]; then
   fi
   if [[ -z "$RUN" ]]; then
     echo "==> Logging in to myQNX to download the QNX Software Center installer"
-    mkdir -p "$HOME/.qnx"
-    curl -fsS --cookie-jar "$SECRETS/cookies" \
-      --form-string "userlogin=$MYQNX_USER" --form "password=<$SECRETS/pw" \
-      -X POST https://www.qnx.com/account/login.html -o /dev/null
-    PAGE="$(curl -fsSL --cookie "$SECRETS/cookies" 'https://www.qnx.com/download/group.html?programid=29178')"
-    URL="$(printf '%s' "$PAGE" | grep -oE 'href="[^"]*download[^"]*"[^>]*>[^<]*Linux Host' | head -1 | sed -E 's/^href="([^"]*)".*/\1/')"
-    if [[ -z "$URL" ]]; then
-      echo "Could not find the Linux installer link automatically."
-      read -r -p "Paste the 'QNX Software Center ... Linux Hosts' Download Now link: " URL
-    fi
-    [[ "$URL" == http* ]] || URL="https://www.qnx.com${URL}"
+    curl -fsS -L --cookie-jar "$SECRETS/cookies" --cookie "$SECRETS/cookies" \
+      --data-urlencode "userlogin=$MYQNX_USER" --data-urlencode "password@$SECRETS/pw" \
+      https://www.qnx.com/account/login.html -o /dev/null || true
+    URL="${QSC_URL:-https://www.qnx.com/download/download/79441/qnx-setup-2.0.4-202501021438-linux.run}"
     RUN="$HOME/qnx-setup-lin.run"
     curl -fL --cookie "$SECRETS/cookies" "$URL" -o "$RUN"
+    if ! head -c 2 "$RUN" | grep -q '#!'; then
+      # Not a shell installer: login failed or the build moved. Find the current one.
+      PAGE="$(curl -fsSL --cookie "$SECRETS/cookies" 'https://www.qnx.com/download/feature.html?programid=79441' || true)"
+      URL="$(printf '%s' "$PAGE" | grep -oE '/download/download/[0-9]+/qnx-setup-[^"]*linux\.run' | head -1)"
+      [[ -n "$URL" ]] || { echo "myQNX login failed (check email/password) or the installer moved."; \
+        echo "Download 'QNX Software Center ... Linux Hosts' by hand and run: $0 path/to/qnx-setup-*.run"; exit 1; }
+      curl -fL --cookie "$SECRETS/cookies" "https://www.qnx.com$URL" -o "$RUN"
+      head -c 2 "$RUN" | grep -q '#!' || { echo "Installer download failed."; exit 1; }
+    fi
   fi
   chmod a+x "$RUN"
   echo "==> Installing QNX Software Center into $QSC_DIR (accepts the QSC EULA)"
