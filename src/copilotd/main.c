@@ -29,6 +29,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <process.h>
 #include <sys/neutrino.h>
 
 #include "dosewall.h"

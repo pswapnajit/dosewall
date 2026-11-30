@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <process.h>
 #include <sys/neutrino.h>
 
 int main(void)

@@ -50,6 +50,7 @@ extern char **environ;
 static struct dw_shm *S;
 static const char *ctl_path = "/system/bin/dosewalld";
 static int64_t check_ns = 2000000;          /* 2 ms */
+static long ai_budget_us = DW_AI_BUDGET_US, ai_repl_us = DW_AI_PERIOD_US;
 
 struct cpu_meter { uint32_t pid, tid; clockid_t clk; uint64_t last_ns; int64_t last_wall; };
 
@@ -83,9 +84,9 @@ static int apply_ai_policy(uint32_t pid, uint32_t tid, int policy)
         p.sched_ss_low_priority = DW_PRIO_AI_LOW;
         p.sched_ss_max_repl = 8;
         p.sched_ss_repl_period.tv_sec = 0;
-        p.sched_ss_repl_period.tv_nsec = DW_AI_PERIOD_US * 1000L;
+        p.sched_ss_repl_period.tv_nsec = ai_repl_us * 1000L;
         p.sched_ss_init_budget.tv_sec = 0;
-        p.sched_ss_init_budget.tv_nsec = DW_AI_BUDGET_US * 1000L;
+        p.sched_ss_init_budget.tv_nsec = ai_budget_us * 1000L;
     }
     if (SchedSet((pid_t)pid, (int)tid, pol, &p) == -1) return -1;
     return 0;
@@ -108,9 +109,18 @@ static int alive(uint32_t pid) { return pid && (kill((pid_t)pid, 0) == 0 || errn
 int main(int argc, char **argv)
 {
     int opt;
-    while ((opt = getopt(argc, argv, "c:")) != -1) {
+    while ((opt = getopt(argc, argv, "c:b:T:")) != -1) {
         if (opt == 'c') ctl_path = optarg;
-        else { fprintf(stderr, "usage: %s [-c /path/to/dosewalld]\n", argv[0]); return 2; }
+        else if (opt == 'b') ai_budget_us = atol(optarg);
+        else if (opt == 'T') ai_repl_us = atol(optarg);
+        else {
+            fprintf(stderr, "usage: %s [-c dosewalld] [-b ai_budget_us] [-T ai_repl_period_us]\n", argv[0]);
+            return 2;
+        }
+    }
+    if (ai_budget_us <= 0 || ai_repl_us <= ai_budget_us || ai_repl_us >= 1000000) {
+        fprintf(stderr, "guardian: need 0 < budget < replenishment period < 1 s\n");
+        return 2;
     }
     signal(SIGCHLD, SIG_IGN);             /* children are reaped automatically */
 
@@ -131,6 +141,8 @@ int main(int argc, char **argv)
     S->guard.chid = (uint32_t)chid;
     S->guard.pid = (uint32_t)getpid();
     S->guard.motor_inhibit = 0;
+    S->guard.ai_budget_us = (uint32_t)ai_budget_us;
+    S->guard.ai_repl_us = (uint32_t)ai_repl_us;
 
     struct sigevent ev;
     SIGEV_PULSE_INIT(&ev, self, DW_PRIO_GUARDIAN, DW_PULSE_CHECK, 0);
@@ -139,9 +151,9 @@ int main(int argc, char **argv)
     struct itimerspec its = { { 0, (long)check_ns }, { 0, (long)check_ns } };
     timer_settime(tm, 0, &its, NULL);
 
-    dw_event(S, "guardian", "up: pid %d prio %d, watchdog %d ms, AI budget %d/%d us",
+    dw_event(S, "guardian", "up: pid %d prio %d, watchdog %d ms, AI budget %ld us per %ld us",
              getpid(), DW_PRIO_GUARDIAN, DW_HB_TIMEOUT_TICKS * DW_PERIOD_US / 1000,
-             DW_AI_BUDGET_US, DW_AI_PERIOD_US);
+             ai_budget_us, ai_repl_us);
 
     int64_t last_hb = dw_now_ns();
     int64_t gap_start = 0;            /* last heartbeat of a controller that died */
@@ -176,6 +188,8 @@ int main(int argc, char **argv)
             if (S->guard.motor_inhibit)
                 dw_event(S, "guardian", "interlock released by operator reset");
             S->guard.motor_inhibit = 0;
+    S->guard.ai_budget_us = (uint32_t)ai_budget_us;
+    S->guard.ai_repl_us = (uint32_t)ai_repl_us;
         }
 
         /* Failover bookkeeping: a new controller generation has ticked. */
@@ -215,7 +229,7 @@ int main(int argc, char **argv)
             if (pid && alive(pid) && (pid != ai_pid || tid != ai_tid || want != ai_policy)) {
                 if (apply_ai_policy(pid, tid, want) == 0) {
                     dw_event(S, "guardian", "AI pid %u tid %u -> %s", pid, tid,
-                             want == DW_AI_SPORADIC ? "SCHED_SPORADIC 45/5, 3 ms per 10 ms" :
+                             want == DW_AI_SPORADIC ? "SCHED_SPORADIC 45->5 (budgeted)" :
                                                       "SCHED_FIFO 45, no budget");
                     ai_pid = pid; ai_tid = tid; ai_policy = want;
                 } else {

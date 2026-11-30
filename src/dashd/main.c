@@ -111,11 +111,12 @@ static void render_state(struct buf *b)
                       S->guard.ai_policy_applied == SCHED_RR ? "SCHED_RR" : "other";
     bprintf(b, "\"guard\":{\"pid\":%u,\"hb\":%llu,\"starvations\":%llu,\"restarts\":%llu,"
                "\"failover_ms\":%.2f,\"inhibit\":%d,\"ai_policy\":\"%s\",\"ai_prio\":%d,"
-               "\"ai_cpu\":%.1f,\"ctl_cpu\":%.1f},",
+               "\"ai_cpu\":%.1f,\"ctl_cpu\":%.1f,\"budget_us\":%u,\"repl_us\":%u},",
             S->guard.pid, (unsigned long long)S->guard.heartbeats,
             (unsigned long long)S->guard.starvations, (unsigned long long)S->guard.restarts,
             S->guard.last_failover_us / 1000.0, S->guard.motor_inhibit, pol,
-            S->guard.ai_prio_now, S->guard.ai_cpu_pct, S->guard.ctl_cpu_pct);
+            S->guard.ai_prio_now, S->guard.ai_cpu_pct, S->guard.ctl_cpu_pct,
+            S->guard.ai_budget_us, S->guard.ai_repl_us);
 
     /* recent pressure, decimated x8 (last ~4 s) */
     unsigned long long head = atomic_load(&S->ring.head);

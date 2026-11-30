@@ -148,6 +148,7 @@ struct dw_guard_block {        /* writer: guardian */
     int32_t  ai_prio_now;       /* current effective priority of the AI thread */
     int32_t  motor_inhibit;     /* simulated hardware interlock: motor enable low */
     int64_t  inhibit_ns;
+    uint32_t ai_budget_us, ai_repl_us; /* sporadic budget the guardian imposes */
     float    ai_cpu_pct;        /* AI thread CPU share, from its thread CPU clock */
     float    ctl_cpu_pct;       /* control thread CPU share */
 };

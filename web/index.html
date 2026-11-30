@@ -92,8 +92,8 @@ input{width:70px;background:#0d131b;color:var(--ink);border:1px solid var(--line
       <div><div class="big" id="pocc">–</div><span style="color:var(--dim);font-size:12px">P(occlusion)</span></div>
       <div><span class="pill sp" id="pol">–</span><br><span style="color:var(--dim);font-size:11px">imposed by guardian · prio now <b id="aiprio">–</b></span></div>
     </div>
-    <h2 style="margin-top:12px">AI CPU share · budget 30 %</h2>
-    <div class="bar"><i id="aibar" style="width:0"></i><em style="left:30%"></em></div>
+    <h2 style="margin-top:12px">AI CPU share · high-priority budget <span id="bud">–</span></h2>
+    <div class="bar"><i id="aibar" style="width:0"></i><em id="budmark" style="left:30%"></em></div>
     <div class="row" style="margin-top:8px">
       <div class="kv"><b id="aicpu">–</b><span>CPU %</span></div>
       <div class="kv"><b id="win">–</b><span>windows</span></div>
@@ -212,8 +212,9 @@ async function tick(){
   $('pocc').textContent=fmt(a.p,2); $('pocc').style.color = a.p>0.95?'var(--warn)':'var(--ink)';
   const pol=$('pol'); pol.textContent=gd.ai_policy; pol.className='pill '+(gd.ai_policy==='SCHED_SPORADIC'?'sp':'ff');
   $('aiprio').textContent=gd.ai_prio;
+  if(gd.repl_us){ const pct=100*gd.budget_us/gd.repl_us; $('bud').textContent=`${(gd.budget_us/1000).toFixed(1)} ms / ${(gd.repl_us/1000).toFixed(0)} ms (${pct.toFixed(0)} %)`; $('budmark').style.left=pct+'%'; }
   $('aicpu').textContent=fmt(gd.ai_cpu,0); $('aibar').style.width=Math.min(100,gd.ai_cpu)+'%';
-  $('aibar').style.background = gd.ai_cpu>35 ? 'var(--bad)' : 'var(--ai)';
+  $('aibar').style.background = (gd.ai_policy==='SCHED_FIFO' && gd.ai_cpu>50) ? 'var(--bad)' : 'var(--ai)';
   $('win').textContent=a.windows; $('skip').textContent=a.skipped; $('cost').textContent=fmt(a.cost_ms,2);
   $('hb').textContent=gd.hb; $('starv').textContent=gd.starvations; $('rest').textContent=gd.restarts;
   $('fo').textContent= gd.failover_ms ? fmt(gd.failover_ms,1) : '–';
