@@ -106,7 +106,7 @@ rows.append(snap("4 AI storm + AI escapes its budget", state()))
 fresh(); cmd("start"); time.sleep(5); cmd("crash")
 s = wait_for(lambda s: s["guard"]["restarts"] > 0 and s["ctl"]["state"] != "", 10)
 time.sleep(5)
-rows.append(snap("5 controller crash (abort) and respawn", state()))
+rows.append(snap("5 controller killed (SIGKILL) and respawned", state()))
 
 # 6/7/8. Occlusion detection: copilot vs. 300 mmHg pressure limit.
 for label, rate, storm in [("6 occlusion at 100 mL/h", 100, False),

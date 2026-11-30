@@ -4,7 +4,7 @@
  *
  *   qcc -Vgcc_ntox86_64 -O2 -o loop loop.c
  *   ./loop            # 10 ms period (100 Hz), SCHED_FIFO 40 on CPU 0
- *   ./loop 2          # 2 ms period: see step 3 for why this one is jittery
+ *   ./loop 2          # 2 ms period (500 Hz)
  *
  * SPDX-License-Identifier: MIT
  */

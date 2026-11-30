@@ -5,3 +5,4 @@ docs/codelab/code/budget
 *.o
 *.csv
 .DS_Store
+__pycache__/

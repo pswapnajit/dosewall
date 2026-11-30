@@ -1,0 +1,62 @@
+# Raw output of the codelab programs on QNX OS 8.0.0 (x86_64, QEMU/KVM, 2 vCPUs), December 2026.
+# Captured with only stock services running (Dosewall stopped). Each run is a few seconds.
+
+=== uname
+QNX dosewall 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+=== step 2: ./loop 2 (2 ms period)
+periods   500  missed 0  release delay: mean  217 us, worst  322 us
+periods  1000  missed 0  release delay: mean  218 us, worst  303 us
+periods  1500  missed 0  release delay: mean  218 us, worst  324 us
+periods  2000  missed 0  release delay: mean  247 us, worst  588 us
+periods  2500  missed 0  release delay: mean  221 us, worst  369 us
+=== step 2: ./loop (10 ms period)
+periods   100  missed 0  release delay: mean  308 us, worst  899 us
+periods   200  missed 0  release delay: mean  327 us, worst  634 us
+periods   300  missed 0  release delay: mean  321 us, worst  432 us
+periods   400  missed 0  release delay: mean  328 us, worst  441 us
+periods   500  missed 0  release delay: mean  324 us, worst  709 us
+=== step 3: loop + hog
+hog: pid 774163 tid 1, spinning at priority 45 on CPU 0
+periods   100  missed 0  release delay: mean  306 us, worst  364 us
+periods   200  missed 0  release delay: mean  305 us, worst  473 us
+periods   649  missed 400  release delay: mean  338 us, worst 1620 us
+periods   749  missed 400  release delay: mean  308 us, worst  372 us
+periods   849  missed 400  release delay: mean  332 us, worst 1696 us
+=== steps 4-5: loop + hog + budget 1/10
+hog: pid 1183766 tid 1, spinning at priority 45 on CPU 0
+pid 1183766 tid 1 is now SCHED_SPORADIC: prio 45 for 1 ms every 10 ms, else 5
+thread CPU  98.3%   policy SPORADIC   current prio 45
+thread CPU  98.0%   policy SPORADIC   current prio 45
+thread CPU  98.1%   policy SPORADIC   current prio 45
+thread CPU  98.1%   policy SPORADIC   current prio 45
+thread CPU  97.8%   policy SPORADIC   current prio 45
+periods   100  missed 0  release delay: mean  321 us, worst  707 us
+periods   200  missed 0  release delay: mean  328 us, worst  653 us
+periods   450  missed 201  release delay: mean  372 us, worst 2266 us
+periods   550  missed 201  release delay: mean  521 us, worst 2276 us
+periods   650  missed 201  release delay: mean  542 us, worst 2361 us
+periods   750  missed 201  release delay: mean  537 us, worst 2330 us
+periods   850  missed 201  release delay: mean  526 us, worst 2292 us
+periods   950  missed 201  release delay: mean  523 us, worst 2303 us
+periods  1050  missed 201  release delay: mean  521 us, worst 2313 us
+periods  1150  missed 201  release delay: mean  298 us, worst  392 us
+=== step 6: budgeted hog escapes
+hog: pid 1298453 tid 1, spinning at priority 45 on CPU 0
+hog: set myself back to SCHED_FIFO 45
+pid 1298453 tid 1 is now SCHED_SPORADIC: prio 45 for 1 ms every 10 ms, else 5
+thread CPU  98.2%   policy SPORADIC   current prio 45
+thread CPU  98.1%   policy SPORADIC   current prio 45
+thread CPU  97.7%   policy SPORADIC   current prio 5
+thread CPU  97.4%   policy SPORADIC   current prio 5
+thread left SCHED_SPORADIC: budget re-imposed
+thread CPU  97.4%   policy SPORADIC   current prio 45
+thread CPU  98.0%   policy SPORADIC   current prio 5
+thread CPU  97.2%   policy SPORADIC   current prio 5
+periods   100  missed 0  release delay: mean  542 us, worst 2410 us
+periods   200  missed 0  release delay: mean  548 us, worst 2335 us
+periods   300  missed 0  release delay: mean  522 us, worst 2328 us
+periods   400  missed 0  release delay: mean  524 us, worst 2285 us
+periods   500  missed 0  release delay: mean  520 us, worst 2364 us
+periods   600  missed 0  release delay: mean  571 us, worst 2407 us
+periods   700  missed 0  release delay: mean  556 us, worst 2325 us
+periods   800  missed 0  release delay: mean  531 us, worst 2309 us
