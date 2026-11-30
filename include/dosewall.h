@@ -31,8 +31,10 @@
 #define DW_PRIO_DASH            10  /* HTTP dashboard                          */
 #define DW_PRIO_AI_LOW           5  /* copilot after its budget is spent       */
 
-/* Sporadic server defaults for the AI: 2 ms of high priority every 10 ms. */
-#define DW_AI_BUDGET_US       2000
+/* Sporadic server defaults for the AI: 1 ms of high priority every 10 ms.
+ * QNX enforces the budget at clock-tick (1 ms) granularity, so the control
+ * loop can be held off for up to about budget + 1 tick. */
+#define DW_AI_BUDGET_US       1000
 #define DW_AI_PERIOD_US      10000
 
 /* ---- Control loop timing ------------------------------------------------- */

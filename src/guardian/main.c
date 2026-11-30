@@ -18,7 +18,7 @@
  *
  *  2. SCHEDULING SUPERVISOR. The AI never chooses its own scheduling. The
  *     guardian imposes it from outside with SchedSet():
- *       - "sporadic": SCHED_SPORADIC, priority 45 for at most 2 ms in every
+ *       - "sporadic": SCHED_SPORADIC, priority 45 for at most 1 ms in every
  *         10 ms, then priority 5. QNX OS 8.0 has no adaptive partitioning;
  *         a sporadic server is the 8.0-native way to cap a high-priority
  *         thread, and it needs no cooperation from the AI.
