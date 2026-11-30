@@ -4,7 +4,7 @@
  * CPU use through the thread's CPU-time clock (ClockId + ClockTime).
  *
  *   ./budget <pid> <tid> <budget_ms> <period_ms> [low_prio]
- *   ./budget 1234 1 3 10        # 3 ms of priority 45 per 10 ms, then 5
+ *   ./budget 1234 1 2 10        # 2 ms of priority 45 per 10 ms, then 5
  *
  * SPDX-License-Identifier: MIT
  */

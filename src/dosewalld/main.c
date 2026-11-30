@@ -74,8 +74,12 @@ static void apply_commands(struct ctl_local *L, struct dw_ctl_block *c)
     const struct dw_cmd_block *k = &S->cmd;
 
     if (k->crash_req) {
-        dw_event(S, "dosewall", "crash requested: aborting controller (pid %u)", c->pid);
-        abort();
+        /* A hard fault: the process vanishes at once (like kill -9 or a
+         * watchdog reset). abort() would also work, but the dumper keeps
+         * the process alive while it writes a core file, and the guardian
+         * then rightly treats it as a HANG: interlock first, respawn after. */
+        dw_event(S, "dosewall", "crash requested: killing controller (pid %u)", c->pid);
+        kill(getpid(), SIGKILL);
     }
     if (k->reset_gen != L->seen_reset) {
         L->seen_reset = k->reset_gen;

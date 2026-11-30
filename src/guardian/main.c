@@ -6,20 +6,26 @@
  * It runs at the highest priority in the system and has three jobs:
  *
  *  1. WATCHDOG. The control thread sends a heartbeat pulse every period.
- *     The guardian checks every 2 ms (its own timer pulse). If heartbeats
- *     stop for DW_HB_TIMEOUT_TICKS periods:
+ *     The guardian's channel is created with _NTO_CHF_DISCONNECT, so when
+ *     the controller process dies for any reason the KERNEL sends the
+ *     guardian a _PULSE_CODE_DISCONNECT pulse: no waiting for a timeout.
+ *     The guardian also checks every 2 ms (its own timer pulse):
  *       - controller process gone  -> respawn it (posix_spawn); dosing
  *         resumes from the state kept in shared memory. We measure the gap.
- *       - controller alive but silent (starved) -> drop the motor-enable
- *         interlock and latch FAILSAFE. Safe, but therapy stops.
+ *       - controller alive but silent for DW_HB_TIMEOUT_TICKS periods
+ *         (starved or hung) -> drop the motor-enable interlock and latch
+ *         FAILSAFE. Safe, but therapy stops until an operator resets.
  *
  *  2. SCHEDULING SUPERVISOR. The AI never chooses its own scheduling. The
  *     guardian imposes it from outside with SchedSet():
- *       - "sporadic": SCHED_SPORADIC, priority 45 for at most 3 ms in every
+ *       - "sporadic": SCHED_SPORADIC, priority 45 for at most 2 ms in every
  *         10 ms, then priority 5. QNX OS 8.0 has no adaptive partitioning;
  *         a sporadic server is the 8.0-native way to cap a high-priority
  *         thread, and it needs no cooperation from the AI.
  *       - "fifo": plain SCHED_FIFO 45, no budget (the naive configuration).
+ *
+ *     It re-reads the AI's policy with SchedGet() on every 2 ms check and
+ *     re-imposes it if the AI changed it itself (tamper detection).
  *
  *  3. CPU ACCOUNTING. It reads the AI and control threads' CPU-time clocks
  *     (ClockId(pid, tid) + ClockTime) to show the budget being enforced.
@@ -132,7 +138,7 @@ int main(int argc, char **argv)
     if (!S) { perror("shm"); return 1; }
 
     /* Not _NTO_CHF_PRIVATE: other processes must be able to connect. */
-    int chid = ChannelCreate(_NTO_CHF_FIXED_PRIORITY);
+    int chid = ChannelCreate(_NTO_CHF_FIXED_PRIORITY | _NTO_CHF_DISCONNECT);
     int self = ConnectAttach(0, 0, chid, _NTO_SIDE_CHANNEL, 0);
     if (chid < 0 || self < 0) { perror("channel"); return 1; }
     /* Others reach us by pid + chid published in shared memory (name_attach()
@@ -163,6 +169,7 @@ int main(int argc, char **argv)
     uint32_t ai_pid = 0, ai_tid = 0; int ai_policy = -1;
     struct cpu_meter m_ai = {0}, m_ctl = {0};
     unsigned checks = 0;
+    int ctl_lost = 0;                 /* kernel said the controller disconnected */
 
     if (!alive(S->ctl.pid)) {
         spawn_controller();
@@ -179,7 +186,16 @@ int main(int argc, char **argv)
             last_hb = now;
             continue;
         }
-        if (p.code != DW_PULSE_CHECK) continue;
+        if (p.code == _PULSE_CODE_DISCONNECT) {
+            /* The only client of this channel is the controller: all its
+             * connections are gone, i.e. the process exited or was killed. */
+            ConnectDetach(p.scoid);
+            ctl_lost = 1;
+            dw_event(S, "guardian", "kernel: controller pid %u disconnected (%.1f ms after its last heartbeat)",
+                     S->ctl.pid, (now - last_hb) / 1e6);
+        } else if (p.code != DW_PULSE_CHECK) {
+            continue;
+        }
         checks++;
 
         /* Operator reset releases the interlock. */
@@ -188,8 +204,6 @@ int main(int argc, char **argv)
             if (S->guard.motor_inhibit)
                 dw_event(S, "guardian", "interlock released by operator reset");
             S->guard.motor_inhibit = 0;
-    S->guard.ai_budget_us = (uint32_t)ai_budget_us;
-    S->guard.ai_repl_us = (uint32_t)ai_repl_us;
         }
 
         /* Failover bookkeeping: a new controller generation has ticked. */
@@ -203,17 +217,19 @@ int main(int argc, char **argv)
 
         int64_t silent = now - last_hb;
         int64_t timeout = (int64_t)DW_HB_TIMEOUT_TICKS * S->ctl.period_us * 1000;
-        if (silent > timeout && now - spawned_at > 200000000LL) {
-            if (!alive(S->ctl.pid)) {
-                gap_start = last_hb;
-                gen_before = S->ctl.generation;
-                S->guard.restarts++;
-                dw_event(S, "guardian", "controller pid %u is GONE (%.1f ms silent): respawning",
-                         S->ctl.pid, silent / 1e6);
-                spawn_controller();
-                spawned_at = now;
-                last_hb = now;
-            } else if (!S->guard.motor_inhibit && S->ctl.state == DW_INFUSING) {
+        int gone = (ctl_lost || silent > timeout) && !alive(S->ctl.pid);
+        if (gone && now - spawned_at > 20000000LL) {
+            gap_start = last_hb;
+            gen_before = S->ctl.generation;
+            S->guard.restarts++;
+            dw_event(S, "guardian", "controller pid %u is GONE (%.1f ms silent): respawning",
+                     S->ctl.pid, silent / 1e6);
+            spawn_controller();
+            spawned_at = now;
+            last_hb = now;
+            ctl_lost = 0;
+        } else if (silent > timeout && now - spawned_at > 200000000LL && alive(S->ctl.pid)) {
+            if (!S->guard.motor_inhibit && S->ctl.state == DW_INFUSING) {
                 S->guard.motor_inhibit = 1;
                 S->guard.inhibit_ns = now;
                 S->guard.starvations++;
@@ -222,9 +238,9 @@ int main(int argc, char **argv)
             }
         }
 
-        /* Every 20 ms: impose the AI's scheduling, and re-impose it if the
-         * AI changed it itself (tamper detection). Every 250 ms: CPU use. */
-        if (checks % 10 == 0) {
+        /* Every check (2 ms): impose the AI's scheduling, and re-impose it if
+         * the AI changed it itself (tamper detection). Every 250 ms: CPU use. */
+        {
             uint32_t pid = S->ai.pid, tid = S->ai.tid;
             int want = S->cmd.ai_policy;
             int want_pol = want == DW_AI_SPORADIC ? SCHED_SPORADIC : SCHED_FIFO;

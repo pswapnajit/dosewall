@@ -1,20 +1,22 @@
 /*
- * loop.c - codelab step 2: a 500 Hz periodic task driven by a timer PULSE,
- * counting the periods it misses. Prints one line per second.
+ * loop.c - codelab step 2: a periodic task driven by a timer PULSE, counting
+ * the periods it misses and how late each release was. One line per second.
  *
  *   qcc -Vgcc_ntox86_64 -O2 -o loop loop.c
- *   ./loop            # runs at SCHED_FIFO 40 on CPU 0
+ *   ./loop            # 10 ms period (100 Hz), SCHED_FIFO 40 on CPU 0
+ *   ./loop 2          # 2 ms period: see step 3 for why this one is jittery
  *
  * SPDX-License-Identifier: MIT
  */
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 #include <sys/neutrino.h>
 #include <sys/siginfo.h>
 
-#define PERIOD_NS 2000000LL          /* 2 ms = 500 Hz */
+static int64_t PERIOD_NS = 10000000LL;      /* 10 ms = 100 Hz */
 
 static int64_t now_ns(void)
 {
@@ -23,8 +25,9 @@ static int64_t now_ns(void)
     return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc > 1) PERIOD_NS = atoll(argv[1]) * 1000000LL;
     struct sched_param sp = { .sched_priority = 40 };
     pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
     ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)0x1);      /* CPU 0 only */
@@ -46,7 +49,8 @@ int main(void)
     timer_settime(t, TIMER_ABSTIME, &its, NULL);
 
     /* 3. Wait for each pulse; work out which period we are in. */
-    int64_t last_k = -1, missed = 0, worst_us = 0, k_report = 0;
+    int64_t last_k = -1, missed = 0, worst_us = 0, k_report = 0, sum_us = 0, n = 0;
+    int64_t per_sec = 1000000000LL / PERIOD_NS;
     for (;;) {
         struct _pulse p;
         MsgReceivePulse(chid, &p, sizeof p, NULL);
@@ -57,11 +61,12 @@ int main(void)
         last_k = k;
         int64_t late_us = (wake - (t0 + k * PERIOD_NS)) / 1000;
         if (late_us > worst_us) worst_us = late_us;
-        if (k - k_report >= 500) {
-            printf("periods %lld  missed %lld  worst release delay %lld us\n",
-                   (long long)k, (long long)missed, (long long)worst_us);
+        sum_us += late_us; n++;
+        if (k - k_report >= per_sec) {
+            printf("periods %5lld  missed %lld  release delay: mean %4lld us, worst %4lld us\n",
+                   (long long)k, (long long)missed, (long long)(sum_us / n), (long long)worst_us);
             fflush(stdout);
-            k_report = k; worst_us = 0;
+            k_report = k; worst_us = 0; sum_us = 0; n = 0;
         }
     }
 }
