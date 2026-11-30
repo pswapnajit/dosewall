@@ -222,30 +222,42 @@ int main(int argc, char **argv)
             }
         }
 
-        /* Every 250 ms: impose the AI's scheduling and do CPU accounting. */
-        if (checks % 125 == 0) {
+        /* Every 20 ms: impose the AI's scheduling, and re-impose it if the
+         * AI changed it itself (tamper detection). Every 250 ms: CPU use. */
+        if (checks % 10 == 0) {
             uint32_t pid = S->ai.pid, tid = S->ai.tid;
             int want = S->cmd.ai_policy;
-            if (pid && alive(pid) && (pid != ai_pid || tid != ai_tid || want != ai_policy)) {
-                if (apply_ai_policy(pid, tid, want) == 0) {
-                    dw_event(S, "guardian", "AI pid %u tid %u -> %s", pid, tid,
-                             want == DW_AI_SPORADIC ? "SCHED_SPORADIC 45->5 (budgeted)" :
-                                                      "SCHED_FIFO 45, no budget");
-                    ai_pid = pid; ai_tid = tid; ai_policy = want;
-                } else {
-                    dw_event(S, "guardian", "SchedSet on AI failed: %s", strerror(errno));
-                    ai_policy = want;     /* don't spam */
-                    ai_pid = pid; ai_tid = tid;
-                }
-            }
+            int want_pol = want == DW_AI_SPORADIC ? SCHED_SPORADIC : SCHED_FIFO;
             if (pid && alive(pid)) {
                 struct sched_param q;
                 int pol = SchedGet((pid_t)pid, (int)tid, &q);
+                int changed_cfg = (pid != ai_pid || tid != ai_tid || want != ai_policy);
+                int tampered = !changed_cfg && pol != -1 && pol != want_pol;
+                if (changed_cfg || tampered) {
+                    if (apply_ai_policy(pid, tid, want) == 0) {
+                        if (tampered) {
+                            S->guard.tamper_reverts++;
+                            dw_event(S, "guardian", "AI changed its own scheduling (policy %d): re-imposed %s",
+                                     pol, want == DW_AI_SPORADIC ? "SCHED_SPORADIC" : "SCHED_FIFO");
+                        } else {
+                            dw_event(S, "guardian", "AI pid %u tid %u -> %s", pid, tid,
+                                     want == DW_AI_SPORADIC ? "SCHED_SPORADIC 45->5 (budgeted)" :
+                                                              "SCHED_FIFO 45, no budget");
+                        }
+                    } else {
+                        dw_event(S, "guardian", "SchedSet on AI failed: %s", strerror(errno));
+                    }
+                    ai_pid = pid; ai_tid = tid; ai_policy = want;
+                    pol = SchedGet((pid_t)pid, (int)tid, &q);
+                }
                 if (pol != -1) {
                     S->guard.ai_policy_applied = pol;
                     S->guard.ai_prio_now = q.sched_curpriority;
                 }
             }
+        }
+        if (checks % 125 == 0) {
+            uint32_t pid = S->ai.pid, tid = S->ai.tid;
             S->guard.ai_cpu_pct = cpu_pct(&m_ai, pid, tid);
             S->guard.ctl_cpu_pct = cpu_pct(&m_ctl, S->ctl.pid, S->ctl.tid);
         }

@@ -110,6 +110,7 @@ struct dw_cmd_block {          /* writer: dosewalld resource manager */
     uint32_t alarm_gen;         /* bumped by "alarm" from the copilot         */
     float    alarm_p;           /* model confidence that raised the alarm     */
     int32_t  crash_req;         /* 1 = controller aborts (failover demo)      */
+    uint32_t escape_gen;        /* bumped by "ai escape": AI raises its own priority */
     uint32_t gen;               /* bumped on every accepted command           */
 };
 
@@ -117,7 +118,7 @@ struct dw_cmd_block {          /* writer: dosewalld resource manager */
 enum dw_cmd_kind {
     DW_CMD_BAD = 0, DW_CMD_START, DW_CMD_STOP, DW_CMD_RATE, DW_CMD_VTBI,
     DW_CMD_OCCLUDE, DW_CMD_STORM, DW_CMD_AI, DW_CMD_ALARM, DW_CMD_RESET,
-    DW_CMD_CRASH,
+    DW_CMD_CRASH, DW_CMD_ESCAPE,
 };
 struct dw_cmd { int kind; float value; int flag; };
 int dw_parse_cmd(const char *line, struct dw_cmd *out);
@@ -141,6 +142,7 @@ struct dw_guard_block {        /* writer: guardian */
     uint32_t pid;
     uint64_t heartbeats;
     uint64_t starvations;       /* controller alive but silent */
+    uint64_t tamper_reverts;    /* AI changed its own scheduling; guardian undid it */
     uint64_t restarts;          /* controller died and was respawned */
     int64_t  last_failover_us;  /* detection -> new controller's first tick */
     uint32_t chid;              /* guardian's fixed-priority channel */

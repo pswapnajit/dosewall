@@ -31,6 +31,7 @@ static void test_parser(void)
     CHECK(dw_parse_cmd("ai fifo", &c) == DW_CMD_AI && c.flag == DW_AI_FIFO, "ai fifo");
     CHECK(dw_parse_cmd("ai sporadic", &c) == DW_CMD_AI && c.flag == DW_AI_SPORADIC, "ai sporadic");
     CHECK(dw_parse_cmd("ai rr", &c) == DW_CMD_BAD, "unknown policy rejected");
+    CHECK(dw_parse_cmd("ai escape", &c) == DW_CMD_ESCAPE, "ai escape");
     CHECK(dw_parse_cmd("alarm 0.97", &c) == DW_CMD_ALARM, "alarm");
     CHECK(dw_parse_cmd("alarm 1.5", &c) == DW_CMD_BAD, "alarm p>1 rejected");
     CHECK(dw_parse_cmd("starts", &c) == DW_CMD_BAD, "prefix match rejected");

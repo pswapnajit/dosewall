@@ -7,6 +7,7 @@
  *   occlude on|off       simulate a downstream occlusion
  *   storm on|off         patient-motion transients (AI worst case)
  *   ai sporadic|fifo     how the guardian schedules the AI
+ *   ai escape            fault injection: the AI raises its own priority
  *   alarm <p>            the copilot reports an occlusion with confidence p
  *
  * SPDX-License-Identifier: MIT
@@ -61,6 +62,7 @@ int dw_parse_cmd(const char *line, struct dw_cmd *c)
     if (word_is(&s, "ai")) {
         if (word_is(&s, "sporadic") && end_ok(s)) { c->flag = DW_AI_SPORADIC; return c->kind = DW_CMD_AI; }
         if (word_is(&s, "fifo") && end_ok(s))     { c->flag = DW_AI_FIFO;     return c->kind = DW_CMD_AI; }
+        if (word_is(&s, "escape") && end_ok(s))   return c->kind = DW_CMD_ESCAPE;
     }
     return DW_CMD_BAD;
 }

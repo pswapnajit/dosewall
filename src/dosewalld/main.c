@@ -358,6 +358,8 @@ static int handle_line(const char *line)
     case DW_CMD_RESET:   k->reset_gen++; k->run_req = 0; k->occlude = 0;
         dw_event(S, "resmgr", "reset: alarms cleared, pump stopped"); break;
     case DW_CMD_CRASH:   k->crash_req = 1; break;
+    case DW_CMD_ESCAPE:  k->escape_gen++;
+        dw_event(S, "resmgr", "fault injection: AI runtime will try to escape its budget"); break;
     default:             return EINVAL;
     }
     k->gen++;

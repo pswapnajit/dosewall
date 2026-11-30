@@ -50,7 +50,7 @@ def state():
         "cmd": {"ai_policy": st["ai"], "storm": st["storm"], "occlude": st["occlude"], "run": st["run"]},
         "ai": {"pid": 4120, "windows": int(t * 62), "passes": int(t * 80), "backlog": 0, "skipped": 0,
                "p": 0.99 if st["onset"] else 0.01, "sd": 0.01, "cost_ms": 0.3, "age": 0.01, "alarms": 0},
-        "guard": {"pid": 4103, "hb": int(t * 500), "starvations": 0, "restarts": 0, "failover_ms": 0,
+        "guard": {"tamper": 0, "budget_us": 1000, "repl_us": 10000, "pid": 4103, "hb": int(t * 500), "starvations": 0, "restarts": 0, "failover_ms": 0,
                   "inhibit": 0, "ai_policy": "SCHED_SPORADIC" if st["ai"] == "sporadic" else "SCHED_FIFO",
                   "ai_prio": 45, "ai_cpu": (30 if st["ai"] == "sporadic" else 98) if st["storm"] else 4,
                   "ctl_cpu": 9},

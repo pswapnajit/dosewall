@@ -106,6 +106,7 @@ input{width:70px;background:#0d131b;color:var(--ink);border:1px solid var(--line
       <div class="kv"><b id="starv">–</b><span>starvations</span></div>
       <div class="kv"><b id="rest">–</b><span>restarts</span></div>
       <div class="kv"><b id="fo">–</b><span>failover ms</span></div>
+      <div class="kv"><b id="tamp">–</b><span>budget escapes undone</span></div>
     </div>
   </section>
 
@@ -117,6 +118,7 @@ input{width:70px;background:#0d131b;color:var(--ink);border:1px solid var(--line
     <button id="b-occ" onclick="toggle('occlude')">Occlude line</button>
     <button id="b-storm" onclick="toggle('storm')">AI storm</button>
     <button id="b-pol" onclick="flipPolicy()">AI: sporadic</button>
+    <button onclick="cmd('ai escape')">AI escapes budget</button>
     <span class="sep"></span>
     <button onclick="cmd('crash')">✖ Kill controller</button>
     <button onclick="cmd('reset')">Reset</button>
@@ -185,7 +187,7 @@ function drawMisses(){
     g.fillRect(i*bw+1,H-Math.max(bh,2),Math.max(1,bw-2),Math.max(bh,2));
   });
 }
-function logClass(e){ return /FAILSAFE|STARVED|GONE|crash/i.test(e)?'b':/STOP|occlusion|storm|FIFO/i.test(e)?'w':/up:|ticking again|SPORADIC|started/i.test(e)?'g':''; }
+function logClass(e){ return /FAILSAFE|STARVED|GONE|crash|escape/i.test(e)?'b':/STOP|occlusion|storm|FIFO/i.test(e)?'w':/up:|ticking again|SPORADIC|started/i.test(e)?'g':''; }
 
 async function tick(){
   try{
@@ -218,6 +220,7 @@ async function tick(){
   $('win').textContent=a.windows; $('skip').textContent=a.skipped; $('cost').textContent=fmt(a.cost_ms,2);
   $('hb').textContent=gd.hb; $('starv').textContent=gd.starvations; $('rest').textContent=gd.restarts;
   $('fo').textContent= gd.failover_ms ? fmt(gd.failover_ms,1) : '–';
+  $('tamp').textContent=gd.tamper;
   $('b-occ').classList.toggle('on', !!S.cmd.occlude);
   $('b-storm').classList.toggle('on', !!S.cmd.storm);
   $('b-pol').textContent='AI: '+S.cmd.ai_policy; $('b-pol').classList.toggle('on', S.cmd.ai_policy==='fifo');

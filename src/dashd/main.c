@@ -109,10 +109,10 @@ static void render_state(struct buf *b)
     const char *pol = S->guard.ai_policy_applied == SCHED_SPORADIC ? "SCHED_SPORADIC" :
                       S->guard.ai_policy_applied == SCHED_FIFO ? "SCHED_FIFO" :
                       S->guard.ai_policy_applied == SCHED_RR ? "SCHED_RR" : "other";
-    bprintf(b, "\"guard\":{\"pid\":%u,\"hb\":%llu,\"starvations\":%llu,\"restarts\":%llu,"
+    bprintf(b, "\"guard\":{\"tamper\":%llu,\"pid\":%u,\"hb\":%llu,\"starvations\":%llu,\"restarts\":%llu,"
                "\"failover_ms\":%.2f,\"inhibit\":%d,\"ai_policy\":\"%s\",\"ai_prio\":%d,"
                "\"ai_cpu\":%.1f,\"ctl_cpu\":%.1f,\"budget_us\":%u,\"repl_us\":%u},",
-            S->guard.pid, (unsigned long long)S->guard.heartbeats,
+            (unsigned long long)S->guard.tamper_reverts, S->guard.pid, (unsigned long long)S->guard.heartbeats,
             (unsigned long long)S->guard.starvations, (unsigned long long)S->guard.restarts,
             S->guard.last_failover_us / 1000.0, S->guard.motor_inhibit, pol,
             S->guard.ai_prio_now, S->guard.ai_cpu_pct, S->guard.ctl_cpu_pct,

@@ -22,6 +22,8 @@
  * SPDX-License-Identifier: MIT
  */
 #include <errno.h>
+#include <pthread.h>
+#include <sched.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -93,6 +95,7 @@ int main(int argc, char **argv)
     unsigned long long consumed = atomic_load(&S->ring.head);
     int fd = -1;
     uint32_t seen_reset = S->cmd.reset_gen;
+    uint32_t seen_escape = S->cmd.escape_gen;
     int alarm_sent = 0;
 
     for (;;) {
@@ -127,6 +130,16 @@ int main(int argc, char **argv)
                 }
                 consumed = head - MLP_DECIM;
             }
+        }
+
+        if (S->cmd.escape_gen != seen_escape) {
+            /* Fault injection: a buggy or compromised model runtime decides
+             * it deserves more CPU and switches itself to unbudgeted FIFO. */
+            seen_escape = S->cmd.escape_gen;
+            struct sched_param sp = { .sched_priority = DW_PRIO_AI_HIGH };
+            int rc = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+            dw_event(S, "copilot", "escape attempt: set myself to SCHED_FIFO %d -> %s",
+                     DW_PRIO_AI_HIGH, rc ? strerror(rc) : "accepted by kernel");
         }
 
         float raw[MLP_DECIM];
