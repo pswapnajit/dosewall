@@ -3,10 +3,11 @@
  *
  * Two threads:
  *
- *   control  SCHED_FIFO 40, pinned to CPU 0. Woken every 2 ms by a timer
+ *   control  SCHED_FIFO 40, pinned to CPU 0. Woken every 10 ms by a timer
  *            PULSE on a private channel (timer_create + SIGEV_PULSE). Each
- *            period it applies pending commands, steps the syringe drive,
- *            samples line pressure, checks the deterministic occlusion limit,
+ *            period it applies pending commands, then for each of the five
+ *            2 ms sensor samples steps the syringe drive, reads line
+ *            pressure and checks the deterministic occlusion limit; it
  *            measures its own release jitter and response time, and sends a
  *            heartbeat pulse to the guardian.
  *
@@ -109,11 +110,11 @@ static void apply_commands(struct ctl_local *L, struct dw_ctl_block *c)
     }
 }
 
-/* One control period: drive + sensor + deterministic checks. */
-static void control_step(struct ctl_local *L, struct dw_ctl_block *c, int publish)
+/* One sensor sample (2 ms): drive + sensor + deterministic checks. */
+static void sample_step(struct ctl_local *L, struct dw_ctl_block *c, int publish)
 {
     struct plant *pl = &S->plant;
-    const double dt = period_ns / 1e9;
+    const double dt = DW_SAMPLE_US / 1e6;
 
     pl->occluded = S->cmd.occlude;
     pl->storm = S->cmd.storm;
@@ -153,6 +154,12 @@ static void control_step(struct ctl_local *L, struct dw_ctl_block *c, int publis
         c->state = DW_STOPPED;
         dw_event(S, "dosewall", "VTBI %.1f mL reached", c->vtbi_ml);
     }
+}
+
+/* One control period: consume the samples that arrived since the last one. */
+static void control_step(struct ctl_local *L, struct dw_ctl_block *c, int publish)
+{
+    for (int64_t i = 0; i < period_ns / (DW_SAMPLE_US * 1000LL); i++) sample_step(L, c, publish);
 }
 
 static void record_timing(struct dw_ctl_block *c, int64_t lat, int64_t resp, int64_t skipped)
@@ -245,7 +252,7 @@ static void *control_thread(void *arg)
         apply_commands(&L, c);
         /* Periods we never got to run still happened in the real world:
          * the drive kept moving and the sensor kept sampling. */
-        for (int64_t i = 0; i < skipped && i < 5000; i++) control_step(&L, c, 1);
+        for (int64_t i = 0; i < skipped && i < 1000; i++) control_step(&L, c, 1);
         control_step(&L, c, 1);
         c->ticks += (uint64_t)(skipped + 1);
         int64_t done = dw_now_ns();
@@ -260,7 +267,7 @@ static void *control_thread(void *arg)
         }
         /* Wake the copilot only if it is idle: never more than one pulse
          * pending, so a busy AI can't make the kernel queue grow. */
-        if ((k % 8) == 0 && atomic_exchange(&S->ai.waiting, 0) == 1) {
+        if (atomic_exchange(&S->ai.waiting, 0) == 1) {
             if (connect_to(S->ai.pid, S->ai.chid, &L.ai_coid, &L.ai_pid) >= 0)
                 if (MsgSendPulse(L.ai_coid, -1, DW_PULSE_DATA, 0) == -1) {
                     ConnectDetach(L.ai_coid); L.ai_coid = -1; L.ai_pid = 0;
@@ -407,7 +414,8 @@ int main(int argc, char **argv)
         default: usage(argv[0]);
         }
     }
-    if (period_ns < 200000 || deadline_ns <= 0 || deadline_ns > period_ns) usage(argv[0]);
+    if (period_ns < DW_SAMPLE_US * 1000LL || period_ns % (DW_SAMPLE_US * 1000LL) ||
+        deadline_ns <= 0 || deadline_ns > period_ns) usage(argv[0]);
 
     S = dw_shm_open(1);
     if (!S) { perror("shm " DW_SHM_NAME); return 1; }

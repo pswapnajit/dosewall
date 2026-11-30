@@ -56,7 +56,7 @@ static int calibrate_storm_passes(double factor)
     for (int i = 0; i < 2000; i++) sink += mlp_forward(x, mlp_dropout, &rng);
     double per_pass = (double)(thread_cpu_ns() - t0) / 2000.0;
     if (per_pass < 50) per_pass = 50;
-    double window_ns = (double)MLP_DECIM * DW_PERIOD_US * 1000.0;
+    double window_ns = (double)MLP_DECIM * DW_SAMPLE_US * 1000.0;
     int n = (int)(factor * window_ns / per_pass);
     (void)sink;
     return n < 100 ? 100 : n;

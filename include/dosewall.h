@@ -26,26 +26,34 @@
 /* ---- Scheduling plan (QNX priorities, 1..63 for user threads) ------------ */
 #define DW_PRIO_GUARDIAN        50  /* watchdog + scheduling supervisor        */
 #define DW_PRIO_AI_HIGH         45  /* copilot while it has sporadic budget    */
-#define DW_PRIO_CONTROL         40  /* 500 Hz dosing loop                      */
+#define DW_PRIO_CONTROL         40  /* 100 Hz dosing loop                      */
 #define DW_PRIO_RESMGR          20  /* /dev/dosewall (inherits client prio)    */
 #define DW_PRIO_DASH            10  /* HTTP dashboard                          */
 #define DW_PRIO_AI_LOW           5  /* copilot after its budget is spent       */
 
-/* Sporadic server defaults for the AI: 3 ms of high priority every 10 ms. */
-#define DW_AI_BUDGET_US       3000
+/* Sporadic server defaults for the AI: 2 ms of high priority every 10 ms. */
+#define DW_AI_BUDGET_US       2000
 #define DW_AI_PERIOD_US      10000
 
 /* ---- Control loop timing ------------------------------------------------- */
-#define DW_PERIOD_US          2000  /* 500 Hz                                  */
-#define DW_DEADLINE_US        1000  /* must finish within 1 ms of release      */
+/* The pressure sensor is sampled at 500 Hz (an ADC with a small FIFO); the
+ * control task runs at 100 Hz and consumes the 5 new samples each period.
+ * Why not run the task at 500 Hz? QNX OS 8.0 timers expire on the 1 ms
+ * system tick (ClockPeriod() can't change it on 8.0), and under QEMU on a
+ * cloud VM the tick phase wanders: a 2 ms timer measured 0-1.1 ms late and
+ * 1.2-4 ms between wakeups even on an idle target (see results/). A 10 ms
+ * period with a 5 ms deadline leaves honest margin for that. */
+#define DW_SAMPLE_US          2000  /* sensor sample period: 500 Hz            */
+#define DW_PERIOD_US         10000  /* control task: 100 Hz                    */
+#define DW_DEADLINE_US        5000  /* must finish within 5 ms of release      */
 #define DW_HB_TIMEOUT_TICKS      5  /* guardian: 5 missed heartbeats = fault   */
-#define DW_FAILSAFE_MISSES      25  /* controller: 25 misses in a row = stop   */
+#define DW_FAILSAFE_MISSES      10  /* controller: 10 misses in a row = stop   */
 
-/* Latency histogram: 50 us buckets, 0..4 ms, last bucket is overflow. */
-#define DW_HIST_BUCKET_US       50
-#define DW_HIST_BUCKETS         81
+/* Response-time histogram: 100 us buckets, 0..10 ms, last is overflow. */
+#define DW_HIST_BUCKET_US      100
+#define DW_HIST_BUCKETS        101
 
-/* Pressure samples published for the AI (one per control tick). */
+/* Pressure samples published for the AI (one per sensor sample). */
 #define DW_RING_LEN           4096
 #define DW_WINDOW               64  /* samples per AI inference window        */
 

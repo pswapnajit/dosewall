@@ -73,7 +73,7 @@ input{width:70px;background:#0d131b;color:var(--ink);border:1px solid var(--line
   </section>
 
   <section>
-    <h2>500 Hz dosing loop · deadline misses</h2>
+    <h2><span id="hz">100</span> Hz dosing loop · deadline misses</h2>
     <div class="row" style="align-items:flex-end">
       <div><div class="miss zero" id="miss">0</div><span style="color:var(--dim);font-size:12px">missed periods</span></div>
       <div class="kv"><b id="resp">–</b><span>response µs (max <span id="respmax">–</span>)</span></div>
@@ -163,11 +163,11 @@ function drawPressure(arr, limit){
   arr.forEach((v,i)=>{ const x=i/(arr.length-1||1)*W; i?g.lineTo(x,y(v)):g.moveTo(x,y(v)); });
   g.stroke();
 }
-function drawHist(h, dlUs){
+function drawHist(h, dlUs, bucketUs){
   const c=$('hc'), g=c.getContext('2d'), W=c.width=c.clientWidth*devicePixelRatio, H=c.height=90*devicePixelRatio;
   g.clearRect(0,0,W,H);
   const n=h.length, logs=h.map(v=>Math.log10(1+v)), mx=Math.max(1,...logs), bw=W/n;
-  const dlBin=dlUs/50;
+  const dlBin=dlUs/bucketUs;
   for(let i=0;i<n;i++){
     const bh=logs[i]/mx*(H-14*devicePixelRatio);
     g.fillStyle = i>=dlBin ? '#ff4d5e' : '#3fd68b';
@@ -176,7 +176,7 @@ function drawHist(h, dlUs){
   g.strokeStyle='#ffb020'; g.beginPath(); g.moveTo(dlBin*bw,0); g.lineTo(dlBin*bw,H); g.stroke();
   g.fillStyle='#8b9bb0'; g.font=(10*devicePixelRatio)+'px ui-monospace';
   g.fillText('0', 2, 10*devicePixelRatio); g.fillText('deadline', dlBin*bw+4, 10*devicePixelRatio);
-  g.fillText('4 ms+', W-38*devicePixelRatio, 10*devicePixelRatio);
+  g.fillText(((n-1)*bucketUs/1000)+' ms+', W-42*devicePixelRatio, 10*devicePixelRatio);
 }
 function drawMisses(){
   const c=$('mc'), g=c.getContext('2d'), W=c.width=c.clientWidth*devicePixelRatio, H=c.height=70*devicePixelRatio;
@@ -206,7 +206,7 @@ async function tick(){
   const m=$('miss'); m.textContent=c.misses; m.className='miss '+(c.misses?'some':'zero');
   $('resp').textContent=fmt(c.resp_us,0); $('respmax').textContent=fmt(c.resp_max_us,0);
   $('jit').textContent=fmt(c.lat_us,0); $('dl').textContent=c.deadline_us; $('ctlcpu').textContent=fmt(gd.ctl_cpu,1);
-  drawHist(c.hist, c.deadline_us);
+  drawHist(c.hist, c.deadline_us, c.hist_bucket_us||50); $('hz').textContent=Math.round(1e6/c.period_us);
   const sec=Math.floor(S.t);
   if(prevSec===null){prevSec=sec; lastMiss=c.misses;}
   if(sec!==prevSec){ missHist.push({v:Math.max(0,c.misses-lastMiss)}); if(missHist.length>120) missHist.shift(); lastMiss=c.misses; prevSec=sec; }
@@ -228,7 +228,7 @@ async function tick(){
   $('pmap').innerHTML =
     `guardian &nbsp;pid ${gd.pid} &nbsp;FIFO 50<br>`+
     `copilot &nbsp;&nbsp;pid ${a.pid} &nbsp;${gd.ai_policy==='SCHED_SPORADIC'?'SPORADIC 45→5':'FIFO 45'} · CPU0<br>`+
-    `dosewalld pid ${c.pid}<br>&nbsp;├ control FIFO 40 · CPU0 · 500 Hz<br>&nbsp;└ resmgr /dev/dosewall · inherits<br>`+
+    `dosewalld pid ${c.pid}<br>&nbsp;├ control FIFO 40 · CPU0 · ${Math.round(1e6/c.period_us)} Hz<br>&nbsp;└ resmgr /dev/dosewall · inherits<br>`+
     `dashd &nbsp;&nbsp;&nbsp;RR 10 (this page)`;
 }
 setInterval(tick, 200); tick();

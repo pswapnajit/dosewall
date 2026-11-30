@@ -81,7 +81,7 @@ static void render_state(struct buf *b)
                "\"pressure\":%.2f,\"limit\":%.1f,\"period_us\":%u,\"deadline_us\":%u,"
                "\"ticks\":%llu,\"misses\":%llu,\"worst_run\":%llu,\"lat_us\":%.1f,\"lat_max_us\":%.1f,"
                "\"resp_us\":%.1f,\"resp_max_us\":%.1f,\"pid\":%u,\"gen\":%u,"
-               "\"occluded\":%d,\"onset_age\":%.3f,\"alarm_after\":%.3f,\"hist\":[",
+               "\"occluded\":%d,\"onset_age\":%.3f,\"alarm_after\":%.3f,\"sample_us\":%d,\"hist_bucket_us\":%d,\"hist\":[",
             c.rate_set_mlh, c.rate_actual_mlh, c.delivered_ml, c.vtbi_ml,
             c.pressure_mmhg, c.threshold_mmhg, c.period_us, c.deadline_us,
             (unsigned long long)c.ticks, (unsigned long long)c.misses,
@@ -89,7 +89,8 @@ static void render_state(struct buf *b)
             c.resp_last_ns / 1e3, c.resp_max_ns / 1e3, c.pid, c.generation,
             S->cmd.occlude,
             c.occlusion_onset_ns ? (dw_now_ns() - c.occlusion_onset_ns) / 1e9 : -1.0,
-            (c.alarm_ns && c.occlusion_onset_ns) ? (c.alarm_ns - c.occlusion_onset_ns) / 1e9 : -1.0);
+            (c.alarm_ns && c.occlusion_onset_ns) ? (c.alarm_ns - c.occlusion_onset_ns) / 1e9 : -1.0,
+            DW_SAMPLE_US, DW_HIST_BUCKET_US);
     for (int i = 0; i < DW_HIST_BUCKETS; i++)
         bprintf(b, "%s%llu", i ? "," : "", (unsigned long long)c.hist[i]);
     bprintf(b, "]},");

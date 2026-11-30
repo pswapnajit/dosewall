@@ -33,16 +33,17 @@ def state():
         p = 30 + 585 * (1 - math.exp(-age / 8))
         if age > 0.5 and st["state"] == "INFUSING":
             st["state"], st["alarm_after"] = "OCCLUSION", age
-    hist = [0] * 81
-    hist[4] = 50000
-    hist[5] = 3000
-    hist[80] = st["misses"]
+    hist = [0] * 101
+    hist[1] = 50000
+    hist[2] = 3000
+    hist[11] = 9000
+    hist[100] = st["misses"]
     return {
         "t": t, "os": {"sysname": "QNX", "release": "8.0.0 (mock)", "machine": "x86pc", "cpus": 2},
         "ctl": {"state": st["state"], "alarm_by": "copilot" if st["state"] == "OCCLUSION" else "",
                 "rate_set": 100, "rate_actual": 100 if st["state"] == "INFUSING" else 0,
                 "delivered": t * 100 / 3600, "vtbi": 0, "pressure": p, "limit": 300,
-                "period_us": 2000, "deadline_us": 1000, "ticks": int(t * 500), "misses": st["misses"],
+                "period_us": 10000, "deadline_us": 5000, "sample_us": 2000, "hist_bucket_us": 100, "ticks": int(t * 100), "misses": st["misses"],
                 "worst_run": 0, "lat_us": 12, "lat_max_us": 85, "resp_us": 210, "resp_max_us": 290,
                 "pid": 4110, "gen": 1, "occluded": st["occlude"],
                 "onset_age": (t - st["onset"]) if st["onset"] else -1, "alarm_after": st["alarm_after"],
@@ -50,7 +51,7 @@ def state():
         "cmd": {"ai_policy": st["ai"], "storm": st["storm"], "occlude": st["occlude"], "run": st["run"]},
         "ai": {"pid": 4120, "windows": int(t * 62), "passes": int(t * 80), "backlog": 0, "skipped": 0,
                "p": 0.99 if st["onset"] else 0.01, "sd": 0.01, "cost_ms": 0.3, "age": 0.01, "alarms": 0},
-        "guard": {"tamper": 0, "budget_us": 1000, "repl_us": 10000, "pid": 4103, "hb": int(t * 500), "starvations": 0, "restarts": 0, "failover_ms": 0,
+        "guard": {"tamper": 0, "budget_us": 2000, "repl_us": 10000, "pid": 4103, "hb": int(t * 500), "starvations": 0, "restarts": 0, "failover_ms": 0,
                   "inhibit": 0, "ai_policy": "SCHED_SPORADIC" if st["ai"] == "sporadic" else "SCHED_FIFO",
                   "ai_prio": 45, "ai_cpu": (30 if st["ai"] == "sporadic" else 98) if st["storm"] else 4,
                   "ctl_cpu": 9},
