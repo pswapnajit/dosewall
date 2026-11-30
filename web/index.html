@@ -77,12 +77,12 @@ input{width:70px;background:#0d131b;color:var(--ink);border:1px solid var(--line
     <div class="row" style="align-items:flex-end">
       <div><div class="miss zero" id="miss">0</div><span style="color:var(--dim);font-size:12px">missed periods</span></div>
       <div class="kv"><b id="resp">–</b><span>response µs (max <span id="respmax">–</span>)</span></div>
-      <div class="kv"><b id="jit">–</b><span>release jitter µs</span></div>
+      <div class="kv"><b id="jit">–</b><span>release delay µs</span></div>
       <div class="kv"><b id="ctlcpu">–</b><span>loop CPU %</span></div>
     </div>
     <h2 style="margin-top:10px">Misses per second, last 60 s</h2>
     <canvas id="mc" height="70"></canvas>
-    <h2 style="margin-top:10px">Response-time histogram (deadline <span id="dl">1000</span> µs)</h2>
+    <h2 style="margin-top:10px">Response time per period · deadline <span id="dl">5</span> ms</h2>
     <canvas id="hc" height="90"></canvas>
   </section>
 
@@ -205,7 +205,7 @@ async function tick(){
   $('occl').textContent=oc;
   const m=$('miss'); m.textContent=c.misses; m.className='miss '+(c.misses?'some':'zero');
   $('resp').textContent=fmt(c.resp_us,0); $('respmax').textContent=fmt(c.resp_max_us,0);
-  $('jit').textContent=fmt(c.lat_us,0); $('dl').textContent=c.deadline_us; $('ctlcpu').textContent=fmt(gd.ctl_cpu,1);
+  $('jit').textContent=fmt(c.lat_us,0); $('dl').textContent=(c.deadline_us/1000).toFixed(c.deadline_us%1000?1:0); $('ctlcpu').textContent=fmt(gd.ctl_cpu,1);
   drawHist(c.hist, c.deadline_us, c.hist_bucket_us||50); $('hz').textContent=Math.round(1e6/c.period_us);
   const sec=Math.floor(S.t);
   if(prevSec===null){prevSec=sec; lastMiss=c.misses;}

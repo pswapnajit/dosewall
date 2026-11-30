@@ -16,7 +16,7 @@ COMMON  = src/common/plant.c src/common/shm.c src/common/cmd.c
 AI      = src/common/mlp.c src/common/copilot_core.c
 HDRS    = include/dosewall.h src/common/*.h
 
-BINS = $(OUT)/dosewalld $(OUT)/guardian $(OUT)/copilotd $(OUT)/dashd
+BINS = $(OUT)/dosewalld $(OUT)/guardian $(OUT)/copilotd $(OUT)/dashd $(OUT)/vmidle
 
 all: $(BINS)
 
@@ -34,6 +34,9 @@ $(OUT)/guardian: src/guardian/main.c $(COMMON) $(HDRS) | $(OUT)
 
 $(OUT)/copilotd: src/copilotd/main.c $(COMMON) $(AI) $(HDRS) | $(OUT)
 	$(QCC) $(QFLAGS) -o $@ src/copilotd/main.c $(COMMON) $(AI) -lm
+
+$(OUT)/vmidle: src/vmidle/main.c | $(OUT)
+	$(QCC) $(QFLAGS) -o $@ src/vmidle/main.c
 
 $(OUT)/dashd: src/dashd/main.c build/gen/index_html.h $(COMMON) $(HDRS) | $(OUT)
 	$(QCC) $(QFLAGS) -o $@ src/dashd/main.c $(COMMON) -lm -lsocket

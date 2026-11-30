@@ -17,7 +17,7 @@ BIN="$REPO/build/$ARCH"
 IMG="$REPO/build/qemu-$ARCH"
 
 : "${QNX_TARGET:?source qnxsdp-env.sh first}"
-for b in dosewalld guardian copilotd dashd; do
+for b in dosewalld guardian copilotd dashd vmidle; do
   [[ -x "$BIN/$b" ]] || { echo "missing $BIN/$b - run: make ARCH=$ARCH"; exit 1; }
 done
 
@@ -34,6 +34,7 @@ cat > local/snippets/system_files.custom <<SNIP
 [uid=0 gid=0 perms=0755] bin/guardian  = $BIN/guardian
 [uid=0 gid=0 perms=0755] bin/copilotd  = $BIN/copilotd
 [uid=0 gid=0 perms=0755] bin/dashd     = $BIN/dashd
+[uid=0 gid=0 perms=0755] bin/vmidle    = $BIN/vmidle
 SNIP
 # ... and are started at the end of boot.
 cp "$REPO/image/post_start.custom" local/snippets/post_start.custom

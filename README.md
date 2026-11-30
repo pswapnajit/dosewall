@@ -1,40 +1,127 @@
 # Dosewall
 
-**An infusion-pump controller for QNX OS 8.0 that keeps its 500 Hz dosing deadline while an on-device AI shares the CPU, and stops the pump safely when the AI or the controller misbehaves.**
+**An infusion-pump controller for QNX OS 8.0 that keeps its dosing deadline while an on-device AI shares its CPU core, catches IV-line occlusions seconds before the classic pressure alarm, and stops the pump safely when the AI or the controller misbehaves.**
 
-> Status: work in progress during the QNX Global Hackathon (Nov–Dec 2026). The QEMU results, screenshots and video link will be added here once they are measured on QNX 8.0.
+Built for the QNX Global Hackathon (Robotics & Medical). Runs on **QNX OS 8.0 in QEMU** (x86_64); every number below was measured on that target.
 
-Bedside devices are getting on-device AI: occlusion prediction, anomaly detection, smarter alarms. AI inference has a property that control loops hate: its **runtime is data-dependent and unbounded**. When an AI runs on the same processor as a dosing loop, a confusing input can make it eat the CPU exactly when the patient needs the pump to be steady.
+▶ **Demo video (under 3 min):** {{VIDEO}}
+📘 **Codelab:** [Give a runaway thread a CPU budget on QNX OS 8.0, without APS](docs/codelab/README.md)
 
-Dosewall shows how QNX OS 8.0 lets both live on one core:
+![Dosewall dashboard served by the QNX target](docs/img/dashboard.png)
 
-| Piece | What it does | QNX OS 8.0 feature |
+## The problem
+
+Bedside devices are getting on-device AI: occlusion prediction, anomaly detection, smarter alarms. AI inference has a property that control loops hate: **its runtime is data-dependent and unbounded**. Monte-Carlo dropout, beam search or a retry storm can turn a 1 ms inference into 100 ms exactly when the input gets strange, and strange inputs are when the patient needs the pump to be steady.
+
+The usual answer is "put the AI on a second processor". That costs a board revision, power and a second safety argument. Dosewall asks what a real-time OS lets you do instead: **put the untrusted AI on the same core as the dosing loop and prove the loop still meets its deadline.**
+
+The AI is worth having. An IV-line occlusion at low flow builds pressure slowly: at 25 mL/h the line never reaches the classic 300 mmHg limit at all, and at 100 mL/h it takes about 5 s. Dosewall's on-device model recognises the *shape* of the pressure rise:
+
+| Occlusion at | Classic 300 mmHg limit | Dosewall copilot (on QNX, measured) |
 |---|---|---|
-| `dosewalld` control thread | 500 Hz syringe-drive loop with a 1 ms response deadline, its own jitter and deadline-miss histogram, and a 300 mmHg pressure-limit backstop | Timer **pulses** (`timer_create` + `SIGEV_PULSE`), `MsgReceivePulse`, `SCHED_FIFO`, runmask |
-| `/dev/dosewall` | `cat` for status, `echo rate 120 >` for commands; commands apply at a period boundary | **Resource manager** (`resmgr_attach`, iofunc); client-priority inheritance |
-| `guardian` | Watchdog on heartbeat pulses: respawns a dead controller, or drops the motor interlock if the controller is starved | Separate process (**microkernel isolation**), `posix_spawn`, `_NTO_CHF_FIXED_PRIORITY` channel |
-| `guardian` (supervisor) | Imposes the AI's CPU budget from outside, then measures it | **`SCHED_SPORADIC`** via `SchedSet()`, per-thread **CPU-time clocks** `ClockId()`/`ClockTime()` |
-| `copilotd` | MLP occlusion detector with Monte-Carlo dropout on the live pressure stream; drops stale windows when behind | Fixed-priority channel so a "new data" pulse can't raise its priority |
-| `dashd` | Live dashboard served **from the QNX target** at priority 10 | io-sock BSD sockets |
-| `scripts/build-image.sh` | Boot image that starts the guardian at boot | **`mkqnximage`** snippets, QEMU target |
+| 100 mL/h | 4.9 s | **0.38 s** (60 mmHg) |
+| 100 mL/h, AI under a CPU storm | 4.9 s | **{{S7}}** |
+| 25 mL/h | never fires | **0.57 s** (33 mmHg) |
 
-QNX OS 8.0 dropped the adaptive partitioning scheduler (APS) that 7.x used for CPU budgets. Dosewall uses what the 8.0 kernel offers instead: a sporadic server, imposed by a supervisor, and verified with thread CPU-time clocks.
+Model accuracy on held-out traces and false-alarm rates are in [`results/detector-eval.md`](results/detector-eval.md) (0 missed occlusions in 40 trials per rate; 0 false alarms per hour on a calm patient, 0.33/h with patient motion).
 
-## Build and run (QNX SDP 8.0, QEMU x86_64)
+## What runs on the target
+
+Four processes, started at boot by the image ([`image/post_start.custom`](image/post_start.custom)):
+
+```
+guardian   FIFO 50   watchdog + scheduling supervisor          (any CPU)
+dosewalld  FIFO 40   100 Hz dosing loop, 500 Hz sensor samples (CPU 0)
+           RR 20     resource manager /dev/dosewall
+copilotd   SPORADIC  45 for 1 ms per 10 ms, then 5             (CPU 0)
+dashd      RR 10     HTTP dashboard on :8080, served by QNX    (any CPU)
+```
+
+The AI (`copilotd`) and the dosing loop are deliberately pinned to the **same core**, as on a single-core safety MCU. The AI never chooses its own scheduling: the guardian imposes it from outside and takes it back if the AI tries to change it.
+
+## QNX OS 8.0 features used, and where
+
+| Need | QNX mechanism | Where |
+|---|---|---|
+| Drift-free 100 Hz release | `timer_create` + `SIGEV_PULSE_INIT` + `TIMER_ABSTIME`, `MsgReceivePulse` on a `_NTO_CHF_PRIVATE` channel | `control_thread()` in [`src/dosewalld/main.c`](src/dosewalld/main.c) |
+| Cap a high-priority AI without APS (gone in 8.0) | **`SCHED_SPORADIC`** imposed from another process with `SchedSet(pid, tid, …)` | `apply_ai_policy()` in [`src/guardian/main.c`](src/guardian/main.c) |
+| Catch the AI escaping its budget | `SchedGet()` every 2 ms, re-impose on change | guardian main loop |
+| Prove the budget holds | per-thread CPU-time clocks `ClockId()` + `ClockTime()` | `cpu_pct()` in the guardian |
+| Instant crash detection | channel with **`_NTO_CHF_DISCONNECT`**: the kernel sends `_PULSE_CODE_DISCONNECT` when the controller dies | guardian main loop |
+| Restart without losing therapy state | `posix_spawn`; state in a POSIX shared-memory object with a seqlock | `spawn_controller()`, [`src/common/shm.c`](src/common/shm.c) |
+| Pulses that can't move a server's priority | `ChannelCreate(_NTO_CHF_FIXED_PRIORITY)`; clients `ConnectAttach` by pid/chid | guardian and [`src/copilotd/main.c`](src/copilotd/main.c) |
+| Device-file control plane; no priority borrowing | **resource manager** `/dev/dosewall` (`resmgr_attach`, `iofunc_func_init`, `io_read`/`io_write`); the server thread runs at the client's priority | `main()`, `io_read()`, `io_write()` in dosewalld |
+| Isolation | separate processes (microkernel): the AI, the dashboard and the controller can each crash alone | whole design |
+| Single-core contention on purpose | `ThreadCtl(_NTO_TCTL_RUNMASK, 0x1)` | dosewalld, copilotd |
+| Boot straight into the system | `mkqnximage` snippets (`system_files.custom`, `post_start.custom`) | [`scripts/build-image.sh`](scripts/build-image.sh), [`image/`](image/) |
+
+## Results on QNX OS 8.0 (QEMU/KVM)
+
+Measured with [`tools/scenarios.py`](tools/scenarios.py) against the running target ([raw JSON](results/qemu-scenarios.json)). The control task's deadline is 5 ms after each 10 ms release. Response time is release to end of that period's work, measured by the control thread itself; CPU shares come from the guardian's thread CPU-time clocks.
+
+{{TABLE}}
+
+What the rows show:
+
+1. **Baseline:** the loop meets every deadline.
+2. **AI storm under the sporadic budget:** the AI asks for 200% of a core and still gets about 94% of CPU 0, but only 1 ms per 10 ms at priority 45. The loop meets {{S2}}.
+3. **The same storm with the AI as plain `SCHED_FIFO` 45:** the loop starves. Within 50 ms the guardian sees the heartbeats stop while the process is still alive, drops the motor interlock, and the controller latches FAILSAFE. Safe, but therapy stops. This is the failure Dosewall exists to prevent.
+4. **The AI tries to escape** (`pthread_setschedparam` to FIFO 45; the kernel accepts it): the guardian notices within one 2 ms check and re-imposes the budget. {{S4}}
+5. **`kill -9` on the controller:** the kernel's disconnect pulse reaches the guardian {{S5a}} after the last heartbeat; it respawns the controller, which resumes the infusion from shared memory. Control gap: **{{S5}}**.
+6. to 8. **Occlusions** are stopped by the copilot's alarm, sent through `/dev/dosewall`, long before the pressure limit.
+
+### What QNX 8.0 taught us: timers fire on the tick
+
+Our first build ran the loop at 500 Hz with a 1 ms deadline. On QNX 8.0 in QEMU it missed **43% of its deadlines on an idle target**. Timer expiries are processed on the 1 ms system clock tick, and `ClockPeriod()` returns "Not supported" on 8.0, so the tick can't be shortened. A timer due exactly on a tick boundary was handled on that tick or the next one; under nested virtualisation (KVM inside a cloud VM) the phase wanders, and we measured 0 to 1.1 ms lateness and 1.2 to 4 ms between wakeups for a 2 ms timer. `TIMER_PRECISE` didn't change it. So the control task now runs at 100 Hz with a 5 ms deadline, while the sensor is still sampled every 2 ms (5 samples per period, as from an ADC FIFO), and the AI's sporadic budget is sized knowing it is enforced per tick. The [codelab](docs/codelab/README.md) shows the measurement.
+
+## Build and run
 
 - **QNX version:** QNX OS 8.0 / QNX SDP 8.0 (free QNX Everywhere licence)
-- **Target:** QEMU x86_64 guest built with `mkqnximage --type=qemu` (aarch64le also builds: `make ARCH=aarch64le`)
-- **Toolchain:** `qcc -Vgcc_ntox86_64` (GCC 12, from SDP 8.0) on an Ubuntu 22.04 x86_64 host
+- **Target:** QEMU x86_64 guest built with `mkqnximage --type=qemu` (2 vCPUs, KVM)
+- **Toolchain:** `qcc -Vgcc_ntox86_64` (GCC 12.2.0, from SDP 8.0) on an Ubuntu 22.04 x86_64 host
 
 ```bash
 scripts/setup-sdp.sh                 # once: installs SDP 8.0 (asks for your myQNX login)
 source ~/qnx800/qnxsdp-env.sh
 make                                 # build/x86_64/{dosewalld,guardian,copilotd,dashd}
 scripts/build-image.sh               # QNX 8.0 QEMU image that boots into Dosewall
-scripts/run-qemu.sh                  # boots it; prints the dashboard URL
+scripts/run-qemu.sh                  # boots it headless and prints the dashboard URL
+python3 tools/scenarios.py <target-ip>   # reruns every measurement above
 ```
 
-A GitHub Codespace definition is in `.devcontainer/`. Host-only checks (no QNX needed): `make test eval`.
+`aarch64le` also builds (`make ARCH=aarch64le`). The repository includes a GitHub Codespace definition ([`.devcontainer/`](.devcontainer/)) with KVM, QEMU and the bridge networking `mkqnximage` needs; that is where these results were measured. Host-only checks that need no QNX: `make test eval` (36 unit checks, including C-vs-NumPy parity of the model).
+
+On the target:
+
+```
+# cat /dev/dosewall            live status from the resource manager
+# echo "rate 120" > /dev/dosewall
+# echo "storm on" > /dev/dosewall    fault injection; also: occlude on, ai fifo|sporadic|escape, crash
+# pidin -F "%a %b %N %p %J"         priorities: 50f, 40f, 45s (sporadic), ...
+```
+
+## The copilot model
+
+A 66-32-16-1 MLP over features of the last 64 pressure samples, trained in NumPy on traces from the same IV-line model the target runs ([`tools/train_occlusion.py`](tools/train_occlusion.py)), exported to a C header and checked for bit-level parity with the NumPy forward pass. It uses Monte-Carlo dropout: clear cases need one pass, ambiguous ones run up to 400 passes until the standard error is under 0.01. That makes its runtime **data-dependent by design**, which is exactly the property the scheduling has to contain. The "AI storm" fault forces a worst case of about 10,000 passes per window, 200% of a core.
+
+The copilot only ever *asks* the controller to stop (a write to `/dev/dosewall`); it can't drive the motor. The 300 mmHg pressure limit stays in the control loop as a deterministic backstop.
+
+## Limits, honestly
+
+- QEMU on a cloud VM is not a pump. Absolute latencies would be lower and steadier on real hardware; the relative result (budgeted AI: deadlines met; unbudgeted AI: loop starves) is the point.
+- The IV line, sensor and syringe drive are simulated in-process; the model is trained on that simulator, not on clinical data.
+- The guardian is a single process. A production design would add a hardware watchdog and a motor interlock in hardware.
+- Dosewall is a research demo, not a medical device.
+
+## Repository map
+
+```
+src/dosewalld  controller + resource manager      src/guardian   watchdog + scheduling supervisor
+src/copilotd   on-device occlusion model          src/dashd      HTTP dashboard (web/index.html)
+src/common     plant model, MLP, shm, parser      tests/         host unit tests
+image/         mkqnximage snippets                scripts/       SDP install, image build, QEMU run
+tools/         training, evaluation, scenarios    docs/codelab   the codelab and its programs
+```
 
 ## License
 

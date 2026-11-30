@@ -6,3 +6,6 @@ echo "Starting Dosewall..."
 sleep 1
 /system/bin/copilotd &
 /system/bin/dashd 8080 &
+# QEMU only: keep vCPU 0 polling instead of halting (see src/vmidle/main.c).
+# Remove this line on real hardware; `slay vmidle` to compare.
+/system/bin/vmidle 0x1 &
