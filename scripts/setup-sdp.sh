@@ -22,7 +22,8 @@ SECRETS="$(mktemp -d)"
 chmod 700 "$SECRETS"
 trap 'rm -rf "$SECRETS"' EXIT
 
-read -r -p "myQNX email: " MYQNX_USER
+MYQNX_USER="${MYQNX_USER:-}"
+[[ -n "$MYQNX_USER" ]] || read -r -p "myQNX email: " MYQNX_USER
 read -r -s -p "myQNX password (not echoed): " MYQNX_PASSWORD; echo
 umask 077
 printf '%s' "$MYQNX_PASSWORD" > "$SECRETS/pw"
