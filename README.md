@@ -4,7 +4,7 @@
 
 Built for the QNX Global Hackathon (Robotics & Medical). Runs on **QNX OS 8.0 in QEMU** (x86_64); every number below was measured on that target.
 
-▶ **Demo video (under 3 min):** {{VIDEO}}
+▶ **Demo video (under 3 min):** https://youtu.be/6ezrSlfRNnU
 📘 **Codelab:** [Give a runaway thread a CPU budget on QNX OS 8.0, without APS](docs/codelab/README.md)
 
 ![Dosewall dashboard served by the QNX target](docs/img/dashboard.png)
