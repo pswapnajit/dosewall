@@ -6,5 +6,5 @@ Deadline 5 ms after each 10 ms release. Measured with `tools/soak.py`.
 
 | Run | Length | Periods | Missed | p99 (µs) | p99.9 (µs) | Max (µs) | AI CPU % |
 |---|---|---|---|---|---|---|---|
-| baseline, infusing 100 mL/h | 10 min | 60016 | 13 | 1700 | 3400 | 7919 | 0 |
-| AI storm, SCHED_SPORADIC 1 ms / 10 ms | 10 min | 60024 | 3 | 3100 | 3100 | 5188 | 97 |
+| baseline, infusing 100 mL/h | 10 min | 60027 | 3 | 1400 | 2900 | 5384 | 0 |
+| AI storm, SCHED_SPORADIC 1 ms / 10 ms | 10 min | 60031 | 3 | 3100 | 3100 | 5289 | 98 |

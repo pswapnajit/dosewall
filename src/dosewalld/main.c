@@ -193,6 +193,17 @@ static void record_timing(struct dw_ctl_block *c, int64_t lat, int64_t resp, int
     }
 }
 
+/* One-shot timer at absolute CLOCK_MONOTONIC time at_ns. If at_ns is already
+ * past (we overran), it fires at once and the loop counts the skipped
+ * periods from the clock. */
+static int arm_release(timer_t tid, int64_t at_ns)
+{
+    struct itimerspec its = {
+        .it_value = { (time_t)(at_ns / 1000000000LL), (long)(at_ns % 1000000000LL) },
+    };
+    return timer_settime(tid, TIMER_ABSTIME, &its, NULL);
+}
+
 static void *control_thread(void *arg)
 {
     (void)arg;
@@ -210,14 +221,15 @@ static void *control_thread(void *arg)
     timer_t tid;
     if (timer_create(CLOCK_MONOTONIC, &ev, &tid) == -1) { perror("timer_create"); exit(1); }
 
-    /* Absolute release times t0 + k*period: no drift accumulates. */
+    /* Release times are t0 + k*period on CLOCK_MONOTONIC. We arm a ONE-SHOT
+     * absolute timer for each release instead of a periodic one: on QNX 8.0
+     * in QEMU we saw a periodic timer's expiries settle a constant 2.9 ms
+     * after the grid it was started on (more than a 1 ms tick, so the grid
+     * itself had shifted), and stay there. Re-arming from the ideal grid
+     * every period means a late expiry can never carry over to the next. */
     int64_t now = dw_now_ns();
     int64_t t0 = (now / period_ns + 2) * period_ns;
-    struct itimerspec its = {
-        .it_value    = { (time_t)(t0 / 1000000000LL), (long)(t0 % 1000000000LL) },
-        .it_interval = { (time_t)(period_ns / 1000000000LL), (long)(period_ns % 1000000000LL) },
-    };
-    if (timer_settime(tid, TIMER_ABSTIME, &its, NULL) == -1) { perror("timer_settime"); exit(1); }
+    if (arm_release(tid, t0) == -1) { perror("timer_settime"); exit(1); }
 
     struct ctl_local L = { .guard_coid = -1, .ai_coid = -1 };
     struct dw_ctl_block *c = &S->ctl;
@@ -246,10 +258,14 @@ static void *control_thread(void *arg)
 
         int64_t wake = dw_now_ns();
         int64_t k = (wake - t0) / period_ns;
-        if (k <= last_k) continue;            /* stale queued pulse after a stall */
+        if (k <= last_k) {                    /* early or duplicate pulse: */
+            arm_release(tid, t0 + (last_k + 1) * period_ns);   /* keep the chain */
+            continue;
+        }
         int64_t skipped = last_k < 0 ? 0 : k - last_k - 1;
         int64_t release = t0 + k * period_ns;
         last_k = k;
+        arm_release(tid, release + period_ns);   /* next release, from the grid */
 
         dw_ctl_write_begin(c);
         if (!c->first_tick_ns) c->first_tick_ns = wake;
